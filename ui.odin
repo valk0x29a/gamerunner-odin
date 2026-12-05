@@ -136,57 +136,57 @@ Upgrade :: proc(thisButton : ^entity)
 {
     upgradeIndex : int = thisButton^.buttonIndex;
     thisButton.damagedCooldown = GetTemplate(thisButton.templateIndex).damagedCooldown;
-    // ^int currentUpgrade = GetCurrentUpgrade(upgradeIndex);
-    // int upgradesCount = GetUpgradesCount(upgradeIndex);
-    // if(currentUpgrade^ < upgradesCount-1)
-    // {
-    //     playerCash -= GetUpgradeCost(upgradeIndex);
-    //     (currentUpgrade^) += 1;
-    //     SetUpgrades();
-    // }
+    currentUpgrade : ^int = GetCurrentUpgrade(upgradeIndex);
+    upgradesCount := GetUpgradesCount(upgradeIndex);
+    if(currentUpgrade^ < upgradesCount-1)
+    {
+        playerCash -= GetUpgradeCost(upgradeIndex);
+        (currentUpgrade^) += 1;
+        SetUpgrades();
+    }
 }
 
 BuyOrEquip :: proc(thisButton : ^entity)
 {
-    // int buyIndex = thisButton->buttonIndex;
-    //
-    // thisButton->damagedCooldown = GetTemplate(thisButton->templateIndex).damagedCooldown;
-    //
-    // bool* isBought = IsBought(buyIndex);
-    // if(isBought != NULL)
-    // {
-    //     if(!(*isBought))
-    //     {
-    //         if(playerCash < GetPrice(buyIndex)) { return; }
-    //         playerCash -= GetPrice(buyIndex);
-    //         *isBought = true;
-    //         if(buyIndex == 6)
-    //         {
-    //             thisButton->type = UI_UPGRADER_BUTTON;
-    //             thisButton->buttonCallback = Upgrade;
-    //             thisButton->buttonIndex = 8;
-    //         }
-    //     }
-    // }
-    // else
-    // {
-    //     if(playerCash < GetPrice(buyIndex)) { return; }
-    //     playerCash -= GetPrice(buyIndex);
-    // }
-    // entity* item = GetBuyItem(buyIndex);
-    // if(item == exploder) { return; }
-    // if(item->canBeEquipped)
-    // {
-    //     inventorySecondSlot = item;
-    // }
-    // else
-    // {
-    //     item->count++;
-    //     if(equippedGrenade == NULL)
-    //     {
-    //         equippedGrenade = item;
-    //     }
-    // }
+    buyIndex : int = thisButton.buttonIndex;
+
+    thisButton.damagedCooldown = GetTemplate(thisButton.templateIndex).damagedCooldown;
+
+    isBought : ^bool = IsBought(buyIndex);
+    if(isBought != nil)
+    {
+        if(!(isBought^))
+        {
+            if(playerCash < GetPrice(buyIndex)) { return; }
+            playerCash -= GetPrice(buyIndex);
+            isBought^ = true;
+            if(buyIndex == 6)
+            {
+                thisButton.type = UI_UPGRADER_BUTTON;
+                thisButton.buttonCallback = Upgrade;
+                thisButton.buttonIndex = 8;
+            }
+        }
+    }
+    else
+    {
+        if(playerCash < GetPrice(buyIndex)) { return; }
+        playerCash -= GetPrice(buyIndex);
+    }
+    item : ^entity = GetBuyItem(buyIndex);
+    if(item == exploder) { return; }
+    if(item.canBeEquipped)
+    {
+        inventorySecondSlot = item;
+    }
+    else
+    {
+        item.count += 1;
+        if(equippedGrenade == nil)
+        {
+            equippedGrenade = item;
+        }
+    }
 }
 
 SpawnUI :: proc()

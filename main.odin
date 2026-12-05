@@ -55,6 +55,7 @@ addEntity :: proc(newEntity : entity) -> ^entity
 {
     append(&entities, newEntity);
     defer firstFreeIndex += 1;
+    if(newEntity.type == ENEMY) { enemiesCount += 1; }
     return &entities[firstFreeIndex];
     // if(newEntity.type == ENEMY) { enemiesCount++; }
 }
@@ -838,33 +839,33 @@ PrepareWaves :: proc()
 EndWave :: proc()
 {
     nextWaveTimer = NEXT_WAVE_TIMER;
-    //playerCash += waves[currentWaveIndex].wavePrize;
+    playerCash += waves[currentWaveIndex].wavePrize;
 }
 
 ReloadGame :: proc()
 {
     firstFreeIndex = 0;
     nextWaveTimer = NEXT_WAVE_TIMER;
-    // currentWaveIndex = 0;
+    currentWaveIndex = 0;
     enemiesCount = 0;
     playerCash = 100;
-    // currentHandgunUpgrade = 0;
-    // currentDashUpgrade = 0;
-    // currentMaxHealthUpgrade = 0;
-    // currentSharpenerMagazineUpgrade = 0;
-    // currentSharpenerDamageUpgrade = 0;
-    // currentShotgunMagazineUpgrade = 0;
-    // currentShotgunCooldownUpgrade = 0;
-    // currentShotgunBulletCountUpgrade = 0;
-    // currentExploderUpgrade = 0;
-    // int index = 0;
-    // bool* isUnlocked = IsBought(index);
-    // while(isUnlocked != nil)
-    // {
-    //     *isUnlocked = false;
-    //     index++;
-    //     isUnlocked = IsBought(index);
-    // }
+    currentHandgunUpgrade = 0;
+    currentDashUpgrade = 0;
+    currentMaxHealthUpgrade = 0;
+    currentSharpenerMagazineUpgrade = 0;
+    currentSharpenerDamageUpgrade = 0;
+    currentShotgunMagazineUpgrade = 0;
+    currentShotgunCooldownUpgrade = 0;
+    currentShotgunBulletCountUpgrade = 0;
+    currentExploderUpgrade = 0;
+    index : int = 0;
+    isUnlocked : ^bool = IsBought(index);
+    for(isUnlocked != nil)
+    {
+        isUnlocked^ = false;
+        index += 1;
+        isUnlocked = IsBought(index);
+    }
     isExploderUnlocked = false;
     inventorySecondSlot = nil;
     equippedWeapon = nil;
@@ -890,7 +891,7 @@ SpawnEntities :: proc()
     exploder = addEntity(GetExploderTemplate());
     addEntity(GetUpgraderTemplate());
     SpawnUI();
-    // SetUpgrades();
+    SetUpgrades();
 }
 
 main :: proc() {
