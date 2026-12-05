@@ -6,6 +6,7 @@ import rand "core:math/rand"
 import rl "vendor:raylib"
 
 NEXT_WAVE_TIMER :: 5.0;
+SAFE_ZONE_RADIUS :: 96.0;
 
 firstFreeIndex : int = 0;
 capacity : int = 4;
@@ -26,7 +27,18 @@ explosiveGrenade : ^entity;
 
 exploder : ^entity;
 
+wave :: struct
+{
+    normalEnemyCount : int,
+    fastEnemyCount : int,
+    bigEnemyCount : int,
+    bossEnemyCount : int,
+    dashyEnemyCount : int,
+    wavePrize : int,
+}
+
 WAVES_COUNT :: 32;
+waves : [WAVES_COUNT]wave;
 
 currentWaveIndex := 0;
 
@@ -38,19 +50,6 @@ playerCash := 100;
 player : ^entity;
 
 isUpgraderUIActive := false;
-
-SetStartPosition :: proc(e : ^entity, position : rl.Vector2)
-{
-    e^.position = position;
-    e^.previousPosition = e^.position;
-}
-
-SetStartPositionAndSize :: proc(e : ^entity, position : rl.Vector2, size : rl.Vector2)
-{
-    e^.position = position;
-    e^.previousPosition = e^.position;
-    e^.size = size;
-}
 
 addEntity :: proc(newEntity : entity) -> ^entity
 {
@@ -472,9 +471,9 @@ ExecuteEnemiesDash :: proc()
         if(entities[i].type != ENEMY) { continue; }
         if(!entities[i].dashingEnemy) { continue; }
         if(entities[i].dashDirection.x == 0 && entities[i].dashDirection.y == 0) { continue; }
-        if(entities[i].isRegenerating) { entities[i].dashDirection = Vector2(0, 0); continue; }
+        if(entities[i].isRegenerating) { entities[i].dashDirection = Vector2(0); continue; }
         entities[i].position += entities[i].dashDirection * f32(entities[i].dashDistance);
-        entities[i].dashDirection = Vector2(0, 0);
+        entities[i].dashDirection = Vector2(0);
         entities[i].previousPosition = entities[i].position;
     }
 }
@@ -518,8 +517,8 @@ UpdateEnemiesVelocity :: proc()
     for i := 0; i < firstFreeIndex; i += 1
     {
         if(entities[i].type != ENEMY) { continue; }
-        entities[i].position += entities[i].velocity * Vector2(rl.GetFrameTime(), rl.GetFrameTime());
-        entities[i].velocity -= entities[i].velocity * Vector2(rl.GetFrameTime() * entities[i].drag, rl.GetFrameTime() * entities[i].drag);
+        entities[i].position += entities[i].velocity * Vector2(rl.GetFrameTime());
+        entities[i].velocity -= entities[i].velocity * Vector2(rl.GetFrameTime() * entities[i].drag);
         if(isEntityColliding(i, ENEMY | PLAYER))
         {
             entities[i].position = entities[i].previousPosition;
@@ -579,7 +578,7 @@ UpdateWaves :: proc()
         nextWaveTimer -= rl.GetFrameTime();
         if(nextWaveTimer <= 0)
         {
-            // SpawnEnemies();
+            SpawnEnemies();
             if(currentWaveIndex <= WAVES_COUNT - 1)
             {
                 currentWaveIndex += 1;
@@ -674,7 +673,7 @@ UpdateDamagedCooldown :: proc()
 ShootBullet :: proc(targetPosition : rl.Vector2)
 {
     offset  : rl.Vector2 = targetPosition - player^.position;
-    offset *= Vector2(9, 9);
+    offset *= Vector2(9);
     bulletVFX := GetBulletVFXTemplate();
     bulletVFX.position = player^.position + offset;
     bulletVFX.previousPosition = player^.position;
@@ -751,61 +750,89 @@ SpawnDamageText :: proc(position : rl.Vector2, damage : int)
     addEntity(damageText);
 }
 
-Upgrade :: proc(thisButton : ^entity)
+
+GetRandomEnemySpawnPosition :: proc() -> rl.Vector2
 {
-    // int upgradeIndex = thisButton->buttonIndex;
-    // thisButton->damagedCooldown = GetTemplate(thisButton->templateIndex).damagedCooldown;
-    // ^int currentUpgrade = GetCurrentUpgrade(upgradeIndex);
-    // int upgradesCount = GetUpgradesCount(upgradeIndex);
-    // if(currentUpgrade^ < upgradesCount-1)
-    // {
-    //     playerCash -= GetUpgradeCost(upgradeIndex);
-    //     (currentUpgrade^) += 1;
-    //     SetUpgrades();
-    // }
+    x : int = int(rand.int31()) % 1280;
+    y : int = int(rand.int31()) % 720;
+    iterations : int = 0;
+    for rl.Vector2Length(player.position - Vector2(f32(x), f32(y))) <= SAFE_ZONE_RADIUS && iterations < 256
+    {
+        x = int(rand.int31()) % 1280;
+        y = int(rand.int31()) % 720;
+        iterations += 1;
+    }
+    return Vector2(f32(x), f32(y));
 }
 
-BuyOrEquip :: proc(thisButton : ^entity)
+SpawnEnemy :: proc(base : entity, healthXOffset : f32, healthSize : int)
 {
-    // int buyIndex = thisButton->buttonIndex;
-    //
-    // thisButton->damagedCooldown = GetTemplate(thisButton->templateIndex).damagedCooldown;
-    //
-    // bool* isBought = IsBought(buyIndex);
-    // if(isBought != NULL)
-    // {
-    //     if(!(*isBought))
-    //     {
-    //         if(playerCash < GetPrice(buyIndex)) { return; }
-    //         playerCash -= GetPrice(buyIndex);
-    //         *isBought = true;
-    //         if(buyIndex == 6)
-    //         {
-    //             thisButton->type = UI_UPGRADER_BUTTON;
-    //             thisButton->buttonCallback = Upgrade;
-    //             thisButton->buttonIndex = 8;
-    //         }
-    //     }
-    // }
-    // else
-    // {
-    //     if(playerCash < GetPrice(buyIndex)) { return; }
-    //     playerCash -= GetPrice(buyIndex);
-    // }
-    // entity* item = GetBuyItem(buyIndex);
-    // if(item == exploder) { return; }
-    // if(item->canBeEquipped)
-    // {
-    //     inventorySecondSlot = item;
-    // }
-    // else
-    // {
-    //     item->count++;
-    //     if(equippedGrenade == NULL)
-    //     {
-    //         equippedGrenade = item;
-    //     }
-    // }
+    newEnemy := addEntity(base);
+    healthHitbox := GetHealthHitboxTemplate();
+    SetStartPositionAndSize(&healthHitbox, Vector2(-healthXOffset, 0.0), Vector2(f32(healthSize)));
+    healthHitbox.parent = newEnemy;
+    healthHitbox.damagedCooldown = 0;
+    hitbox := addEntity(healthHitbox);
+    newEnemy.child = hitbox;
+    newEnemy.damagedCooldown = 0;
+    newEnemy.dashCooldown = 0;
+}
+
+SpawnEnemies :: proc()
+{
+    for i := 0; i < waves[currentWaveIndex].bigEnemyCount; i += 1
+    {
+        bigEnemy := GetBigEnemyTemplate();
+        SetStartPosition(&bigEnemy, GetRandomEnemySpawnPosition());
+        SpawnEnemy(bigEnemy, 36.0, 16);
+    }
+
+    for i := 0; i < waves[currentWaveIndex].fastEnemyCount; i += 1
+    {
+        fastEnemy := GetFastEnemyTemplate();
+        SetStartPosition(&fastEnemy, GetRandomEnemySpawnPosition());
+        SpawnEnemy(fastEnemy, 10.0, 4);
+    }
+
+    for i := 0; i < waves[currentWaveIndex].normalEnemyCount; i += 1
+    {
+        normalEnemy := GetNormalEnemyTemplate();
+        SetStartPosition(&normalEnemy, GetRandomEnemySpawnPosition());
+        SpawnEnemy(normalEnemy, 12.0, 6);
+    }
+
+
+    for i := 0; i < waves[currentWaveIndex].bossEnemyCount; i += 1
+    {
+        bossEnemy := GetBossEnemyTemplate();
+        SetStartPosition(&bossEnemy, GetRandomEnemySpawnPosition());
+        SpawnEnemy(bossEnemy, 48.0, 24);
+    }
+
+    for i := 0; i < waves[currentWaveIndex].dashyEnemyCount; i += 1
+    {
+        dashyEnemy := GetDashyEnemyTemplate();
+        SetStartPosition(&dashyEnemy, GetRandomEnemySpawnPosition());
+        SpawnEnemy(dashyEnemy, 10.0, 4);
+    }
+}
+
+PrepareWaves :: proc()
+{
+    for i := 0; i < WAVES_COUNT; i += 1
+    {
+        if(i % 10 == 0 && i != 0)
+        {
+            waves[i].bigEnemyCount = i / 10;
+            continue;
+        }
+        currentHumanIndex := i + 1;
+        waves[i].bigEnemyCount = currentHumanIndex / 3;
+        waves[i].fastEnemyCount = currentHumanIndex / 2;
+        waves[i].dashyEnemyCount = (currentHumanIndex - 2) / 2;
+        waves[i].normalEnemyCount = currentHumanIndex;// (currentHumanIndex + 1) / 2;
+        waves[i].wavePrize = 50 * currentHumanIndex;
+    }
 }
 
 EndWave :: proc()
@@ -862,25 +889,18 @@ SpawnEntities :: proc()
     explosiveGrenade = addEntity(GetExplosiveGrenadeTemplate());
     exploder = addEntity(GetExploderTemplate());
     addEntity(GetUpgraderTemplate());
-    // SpawnUI();
+    SpawnUI();
     // SetUpgrades();
 }
 
 main :: proc() {
-    fmt.println("Hellope!")
-
+    InitializeTemplates();
     // rl.SetConfigFlags(rl.FLAG_VSYNC_HINT);
     rl.InitWindow(1280, 720, "GameRunner - Raylib - Odin")
 
-    addEntity(entity {
-        position=[2]f32{400,400},
-        size=[2]f32{10,10},
-        defaultColor=rl.GREEN,
-        type=DEFAULT
-        }
-    );
+    PrepareUpgrades();
+    PrepareWaves();
     SpawnEntities();
-
     for !rl.WindowShouldClose()
     {
         rl.BeginDrawing()
@@ -914,12 +934,16 @@ main :: proc() {
             DrawLineVFX();
             for i : int = 0; i < firstFreeIndex; i+= 1
             {
-                if !entities[i].isEnabled { continue }
+                if !entities[i].isEnabled || entities[i].isUI { continue }
+                if(entities[i].type == RADIUS_VFX) { continue; }
                 startPos : rl.Vector2 = GetEntityCorner(&entities[i])
-                rl.DrawRectangleV(startPos, entities[i].size, entities[i].defaultColor);
+                outputColor : rl.Color = entities[i].damagedCooldown > 0 ? entities[i].damagedColor : entities[i].defaultColor;
+                rl.DrawRectangleV(startPos, entities[i].size, outputColor);
             }
             DrawRadiusVFX();
             DrawPlayerHUD();
+            DrawDamageTexts();
+            DrawUpgraderUI();
 
             rl.DrawFPS(0,0);
         rl.EndDrawing();

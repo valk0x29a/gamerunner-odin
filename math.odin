@@ -18,10 +18,16 @@ RayCastAllHitsResult :: struct
     entityIndexes : [dynamic]int,
 }
 
-GetEntityCorner :: proc(entity : ^entity) -> rl.Vector2
+isMouseInside :: proc(e : ^entity) -> bool
 {
-    offset : rl.Vector2 = entity^.pivot * entity^.size;
-    return entity^.position - offset;
+    position := e.position;
+    size := e.size;
+    mousePosition := rl.GetMousePosition();
+    a : bool = mousePosition.x > position.x;
+    b : bool = mousePosition.x < position.x + size.x;
+    c : bool = mousePosition.y > position.y;
+    d : bool = mousePosition.y < position.y + size.y;
+    return a && b && c && d;
 }
 
 getSqrDistance :: proc(a : rl.Vector2, b : rl.Vector2) -> f32
