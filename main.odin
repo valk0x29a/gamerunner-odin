@@ -5,11 +5,11 @@ import math "core:math"
 import rand "core:math/rand"
 import rl "vendor:raylib"
 
-NEXT_WAVE_TIMER :: 5.0
+NEXT_WAVE_TIMER :: 5.0;
 
-firstFreeIndex : int = 0
-capacity : int = 4
-entities : [dynamic]entity
+firstFreeIndex : int = 0;
+capacity : int = 4;
+entities : [dynamic]entity;
 
 equippedWeapon : ^entity;
 handgun : ^entity; // always at first slot
@@ -26,7 +26,11 @@ explosiveGrenade : ^entity;
 
 exploder : ^entity;
 
-nextWaveTimer := NEXT_WAVE_TIMER;
+WAVES_COUNT :: 32;
+
+currentWaveIndex := 0;
+
+nextWaveTimer : f32 = NEXT_WAVE_TIMER;
 
 enemiesCount := 0;
 playerCash := 100;
@@ -531,6 +535,142 @@ UpdateEnemiesVelocity :: proc()
     }
 }
 
+UpdateHealthHitBoxes :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != HEALTH_HITBOX) { continue; }
+        if(entities[i].parent == nil) { removeEntity(i); continue; }
+        offset := entities[i].previousPosition;
+        if(entities[i].parent.isFlipped)
+        {
+            offset.x = -offset.x;
+        }
+        entities[i].position = entities[i].parent.position + offset
+    }
+}
+
+UpdateHealthPickups :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != HEALTH_PICKUP) { continue; }
+        dist := getSqrDistance(entities[i].position, player^.position);
+        if(dist < 72.0)
+        {
+            if(player^.health < GetTemplate(player^.templateIndex).health)
+            {
+                player^.health += 10.0;
+                if(player^.health > GetTemplate(player^.templateIndex).health)
+                {
+                    player^.health = GetTemplate(player^.templateIndex).health;
+                }
+                removeEntity(i);
+            }
+        }
+    }
+}
+
+UpdateWaves :: proc()
+{
+    // printf("number of enemies: %d\n", enemiesCount);
+    if(nextWaveTimer > 0)
+    {
+        nextWaveTimer -= rl.GetFrameTime();
+        if(nextWaveTimer <= 0)
+        {
+            // SpawnEnemies();
+            if(currentWaveIndex <= WAVES_COUNT - 1)
+            {
+                currentWaveIndex += 1;
+            }
+            isUpgraderUIActive = false;
+        }
+    }
+}
+
+UpdateUpgrader :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != UPGRADER) { continue; }
+        if(nextWaveTimer <= 0) { entities[i].isEnabled = false; continue; }
+        else
+        {
+            entities[i].isEnabled = true;
+        }
+        dist := getSqrDistance(player.position, entities[i].position);
+        if(dist < 32.0*32.0)
+        {
+            if(rl.IsKeyPressed(rl.KeyboardKey.E))
+            {
+                isUpgraderUIActive = !isUpgraderUIActive;
+            }
+        }
+        else
+        {
+            isUpgraderUIActive = false;
+        }
+    }
+}
+
+UpdateDestroyTimer :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].destroyTimer < 0.0)
+        {
+            entities[i].destroyTimer += rl.GetFrameTime();
+            if(entities[i].destroyTimer >= 0.0)
+            {
+                removeEntity(i);
+            }
+        }
+    }
+}
+
+UpdateDamageTexts :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(!entities[i].isUI) { continue; }
+        if(entities[i].type == UI_DAMAGE_TEXT)
+        {
+            entities[i].position.y -= entities[i].speed * rl.GetFrameTime();
+        }
+    }
+}
+
+DrawRadiusVFX :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != RADIUS_VFX) { continue; }
+        rl.DrawCircleV(entities[i].position, entities[i].size.x, entities[i].defaultColor);
+    }
+}
+
+
+DrawLineVFX :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != LINE_VFX) { continue; }
+        rl.DrawLineV(entities[i].previousPosition, entities[i].position, entities[i].defaultColor);
+    }
+}
+
+UpdateDamagedCooldown :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].damagedCooldown > 0)
+        {
+            entities[i].damagedCooldown -= rl.GetFrameTime();
+        }
+    }
+}
+
 ShootBullet :: proc(targetPosition : rl.Vector2)
 {
     offset  : rl.Vector2 = targetPosition - player^.position;
@@ -582,6 +722,18 @@ ShootBullet :: proc(targetPosition : rl.Vector2)
 
     damageTextPosition : rl.Vector2 = result.hitPosition + Vector2(0, -20);
     SpawnDamageText(damageTextPosition, int(f32(equippedWeapon^.attackDamage) * attackMultiplier));
+}
+
+EnforceMapBounds :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY && entities[i].type != PLAYER) { continue; }
+        entities[i].position.x = max(0, entities[i].position.x);
+        entities[i].position.x = min(1280, entities[i].position.x);
+        entities[i].position.y = max(0, entities[i].position.y);
+        entities[i].position.y = min(720, entities[i].position.y);
+    }
 }
 
 SpawnHitPoint :: proc(position : rl.Vector2)
@@ -747,14 +899,30 @@ main :: proc() {
             ExecuteEnemiesDash();
             UpdateEnemiesAttack();
             UpdateEnemiesVelocity();
-            rl.DrawFPS(0,0)
+            UpdateHealthHitBoxes();
+            UpdateHealthPickups();
+            EnforceMapBounds();
+            if(rl.IsKeyPressed(rl.KeyboardKey.K) && nextWaveTimer > 0) {
+                nextWaveTimer = rl.GetFrameTime();
+            }
+            UpdateWaves();
+            UpdateUpgrader();
+            UpdateDamageTexts();
+            UpdateDamagedCooldown();
+            UpdateDestroyTimer();
+
+            DrawLineVFX();
             for i : int = 0; i < firstFreeIndex; i+= 1
             {
                 if !entities[i].isEnabled { continue }
                 startPos : rl.Vector2 = GetEntityCorner(&entities[i])
                 rl.DrawRectangleV(startPos, entities[i].size, entities[i].defaultColor);
             }
-        rl.EndDrawing()
+            DrawRadiusVFX();
+            DrawPlayerHUD();
+
+            rl.DrawFPS(0,0);
+        rl.EndDrawing();
     }
 
     rl.CloseWindow()
