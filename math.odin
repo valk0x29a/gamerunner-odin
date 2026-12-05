@@ -123,8 +123,8 @@ RayCastAllHits :: proc(r1 : rl.Vector2, r2 : rl.Vector2, entityTypeMask : uint, 
         {
             if(!colliding[j]) { continue; }
             if(getSqrDistance(r1, results[j]) > sqrMaxDistance) { continue; }
-            hitPositions[indexesCount] = results[j];
-            entityIndexes[indexesCount] = i;
+            append(&hitPositions, results[j]);
+            append(&entityIndexes, i);
             indexesCount += 1;
             // if(indexesCount == capacity)
             // {

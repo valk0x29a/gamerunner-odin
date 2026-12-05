@@ -1,8 +1,11 @@
 package main
 
 import "core:fmt"
+import math "core:math"
 import rand "core:math/rand"
 import rl "vendor:raylib"
+
+NEXT_WAVE_TIMER :: 5.0
 
 firstFreeIndex : int = 0
 capacity : int = 4
@@ -22,6 +25,11 @@ freezingGrenade : ^entity;
 explosiveGrenade : ^entity;
 
 exploder : ^entity;
+
+nextWaveTimer := NEXT_WAVE_TIMER;
+
+enemiesCount := 0;
+playerCash := 100;
 
 player : ^entity;
 
@@ -46,6 +54,39 @@ addEntity :: proc(newEntity : entity) -> ^entity
     defer firstFreeIndex += 1;
     return &entities[firstFreeIndex];
     // if(newEntity.type == ENEMY) { enemiesCount++; }
+}
+
+removeEntity :: proc(entityIndex : int)
+{
+    if(entities[entityIndex].child != nil)
+    {
+        entities[entityIndex].child.parent = nil;
+    }
+    if(entities[entityIndex].parent != nil)
+    {
+        entities[entityIndex].parent.child = nil;
+    }
+
+    if(entities[entityIndex].type == ENEMY)
+    {
+        enemiesCount -= 1;
+        if(enemiesCount <= 0)
+        {
+            EndWave();
+        }
+    }
+    lastFilledIndex := firstFreeIndex-1;
+    if(entityIndex != lastFilledIndex)
+    {
+        endEntity : ^entity = &entities[lastFilledIndex];
+        deletedEntity : ^entity = &entities[entityIndex];
+        entities[entityIndex] = endEntity^;
+        entities[lastFilledIndex] = deletedEntity^;
+    }
+
+    // free(entities[lastFilledIndex]);
+    entities[lastFilledIndex] = entity{};
+    firstFreeIndex -= 1;
 }
 
 UpdatePlayerMovement :: proc()
@@ -85,7 +126,7 @@ UpdatePlayerDash :: proc()
     {
         if(entities[i].type != PLAYER) { continue; }
         player : ^entity = &entities[i];
-        if(rl.IsKeyPressed(rl.KeyboardKey.SPACE) && player^.numberOfDashes > 0)
+        if(rl.IsKeyPressed(rl.KeyboardKey.SPACE)/* && player^.numberOfDashes > 0*/)
         {
             if(player^.dashDirection.x == 0 && player^.dashDirection.y == 0)
             {
@@ -96,6 +137,7 @@ UpdatePlayerDash :: proc()
             player^.numberOfDashes -= 1;
 
             result : RayCastAllHitsResult = RayCastAllHits(player^.position, player^.previousPosition, ENEMY, getSqrDistance(player^.position, player^.previousPosition));
+            fmt.println(result);
             // printf("%d\n", result.indexesCount);
             for j := 0; j < result.indexesCount; j += 1
             {
@@ -148,10 +190,10 @@ UpdatePlayerAttackCooldowns :: proc()
             }
         }
 
-        // if(exploder^.attackCooldown > 0)
-        // {
-        //     exploder^.attackCooldown -= GetFrameTime();
-        // }
+        if(exploder^.attackCooldown > 0)
+        {
+            exploder^.attackCooldown -= rl.GetFrameTime();
+        }
     }
 }
 
@@ -189,12 +231,12 @@ UpdatePlayerEquipment :: proc()
 
 UpdatePlayerAttack :: proc()
 {
-    for i := 0; i < firstFreeIndex; i += 1
-    {
-        if(entities[i].type != PLAYER) { continue; }
-        player : ^entity = &entities[i];
+     for i := 0; i < firstFreeIndex; i += 1
+     {
+         if(entities[i].type != PLAYER) { continue; }
+         player : ^entity = &entities[i];
 
-        shouldShot : bool = equippedWeapon^.isAutomatic ? rl.IsMouseButtonDown(rl.MouseButton.LEFT) : rl.IsMouseButtonPressed(rl.MouseButton.LEFT);
+         shouldShot : bool = equippedWeapon^.isAutomatic ? rl.IsMouseButtonDown(rl.MouseButton.LEFT) : rl.IsMouseButtonPressed(rl.MouseButton.LEFT);
         if(shouldShot && player^.attackCooldown <= 0 && player^.reloadCooldown <= 0 && !isUpgraderUIActive && equippedWeapon^.ammoCount > 0 && equippedWeapon^.count == 0)
         {
             ShootBullet(rl.GetMousePosition());
@@ -276,6 +318,216 @@ UpdatePlayerAttack :: proc()
             }
             exploder^.attackCooldown = GetTemplate(exploder^.templateIndex).attackCooldown;
         }
+    }
+}
+
+DeleteDeadEnemies :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        if(entities[i].health <= 0)
+        {
+            playerCash += entities[i].cashDropAmount;
+            removeEntity(i);
+            continue;
+        }
+    }
+}
+
+UpdateEnemiesTarget :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        minDist : f32 = math.F32_MAX;
+        minIndex : int = -1;
+        for j := 0; j < firstFreeIndex; j += 1
+        {
+            if(entities[j].type != PLAYER && entities[j].type != DECOY) { continue; }
+            dist := getSqrDistance(entities[i].position, entities[j].position);
+            if(dist < minDist)
+            {
+                minDist = dist;
+                minIndex = j;
+            }
+        }
+        entities[i].target = minIndex >= 0 ? &entities[minIndex] : nil;
+    }
+}
+
+UpdateEnemiesRegeneration :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        if(!entities[i].isRegenerating) { continue; }
+
+        entities[i].stamina += rl.GetFrameTime() * entities[i].staminaRegenerationSpeed;
+        if(entities[i].stamina > GetTemplate(entities[i].templateIndex).stamina)
+        {
+            entities[i].isRegenerating = false;
+            entities[i].defaultColor = GetTemplate(entities[i].templateIndex).defaultColor;
+        }
+    }
+}
+
+UpdateEnemiesMovement :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        if(entities[i].isRegenerating) { continue; }
+        if(entities[i].target == nil) { continue; }
+
+        speed : f32 = entities[i].speed * rl.GetFrameTime();
+        enemyPos := entities[i].position;
+        playerPos := entities[i].target.position;
+        if(enemyPos.x < playerPos.x)
+        {
+            if(entities[i].isFlipped)
+            {
+                entities[i].flipTimer -= rl.GetFrameTime();
+            }
+            else
+            {
+                entities[i].position.x += min(speed, abs(enemyPos.x - playerPos.x));
+                entities[i].flipTimer = GetTemplate(entities[i].templateIndex).flipTimer;
+            }
+        }
+        if(enemyPos.x > playerPos.x)
+        {
+            if(!entities[i].isFlipped)
+            {
+                entities[i].flipTimer -= rl.GetFrameTime();
+            }
+            else
+            {
+                entities[i].position.x -= min(speed, abs(enemyPos.x - playerPos.x));
+                entities[i].flipTimer = GetTemplate(entities[i].templateIndex).flipTimer;
+            }
+        }
+        if(enemyPos.y < playerPos.y)
+        {
+            entities[i].position.y += min(speed, abs(enemyPos.y - playerPos.y));
+        }
+        if(enemyPos.y > playerPos.y)
+        {
+            entities[i].position.y -= min(speed, abs(enemyPos.y - playerPos.y));
+        }
+    }
+}
+
+ExecuteEnemiesFlip :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        if(entities[i].isRegenerating) { continue; }
+        if(entities[i].target == nil) { continue; }
+
+        if(entities[i].flipTimer >= 0) { continue; }
+
+        entities[i].flipTimer = GetTemplate(entities[i].templateIndex).flipTimer;
+        entities[i].isFlipped = !entities[i].isFlipped;
+        entities[i].stamina -= 10.0;
+        if(entities[i].dashingEnemy)
+        {
+            entities[i].dashDirection.x = entities[i].isFlipped ? 1 : -1;
+        }
+    }
+}
+
+UpdateEnemiesDash :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        if(entities[i].isRegenerating) { continue; }
+        if(entities[i].target == nil) { continue; }
+        if(!entities[i].dashingEnemy) { continue; }
+
+        enemyPos := entities[i].position;
+        playerPos := entities[i].target.position;
+
+        entities[i].dashCooldown -= rl.GetFrameTime();
+        if(entities[i].dashCooldown > 0) { continue; }
+        if(getSqrDistance(entities[i].position, entities[i].target.position) > f32(entities[i].dashDistance * entities[i].dashDistance))
+        {
+            entities[i].dashDirection.x = enemyPos.x < playerPos.x ? 1 : -1;
+            entities[i].dashDirection.y = enemyPos.y < playerPos.y ? 1 : -1;
+            entities[i].dashCooldown = GetTemplate(entities[i].templateIndex).dashCooldown;
+        }
+    }
+}
+
+ExecuteEnemiesDash :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        if(!entities[i].dashingEnemy) { continue; }
+        if(entities[i].dashDirection.x == 0 && entities[i].dashDirection.y == 0) { continue; }
+        if(entities[i].isRegenerating) { entities[i].dashDirection = Vector2(0, 0); continue; }
+        entities[i].position += entities[i].dashDirection * f32(entities[i].dashDistance);
+        entities[i].dashDirection = Vector2(0, 0);
+        entities[i].previousPosition = entities[i].position;
+    }
+}
+
+UpdateEnemiesAttack :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+
+        if(entities[i].target == nil || entities[i].isRegenerating) { continue; }
+        if(entities[i].target.type == DECOY) { continue; }
+        player : ^entity = entities[i].target;
+        if(getSqrDistance(player.position, entities[i].position) <= entities[i].attackRange*entities[i].attackRange)
+        {
+            if(entities[i].attackCooldown > 0)
+            {
+                entities[i].attackCooldown -= rl.GetFrameTime();
+            }
+            else
+            {
+                player.health -= entities[i].attackDamage;
+                player.damagedCooldown = GetTemplate(player.templateIndex).damagedCooldown;
+                //printf("Health: %d ", player->health);
+                if(player.health <= 0)
+                {
+                    ReloadGame();
+                }
+                entities[i].attackCooldown = GetTemplate(entities[i].templateIndex).attackCooldown;
+            }
+        }
+        else
+        {
+            entities[i].attackCooldown = GetTemplate(entities[i].templateIndex).attackCooldown;
+        }
+    }
+}
+
+UpdateEnemiesVelocity :: proc()
+{
+    for i := 0; i < firstFreeIndex; i += 1
+    {
+        if(entities[i].type != ENEMY) { continue; }
+        entities[i].position += entities[i].velocity * Vector2(rl.GetFrameTime(), rl.GetFrameTime());
+        entities[i].velocity -= entities[i].velocity * Vector2(rl.GetFrameTime() * entities[i].drag, rl.GetFrameTime() * entities[i].drag);
+        if(isEntityColliding(i, ENEMY | PLAYER))
+        {
+            entities[i].position = entities[i].previousPosition;
+        }
+
+        entities[i].stamina -= getSqrDistance(entities[i].position, entities[i].previousPosition) * 0.1;
+        if(entities[i].stamina < 0)
+        {
+            entities[i].isRegenerating = true;
+            entities[i].defaultColor = rl.GRAY;
+        }
+        entities[i].previousPosition = entities[i].position;
     }
 }
 
@@ -404,6 +656,64 @@ BuyOrEquip :: proc(thisButton : ^entity)
     // }
 }
 
+EndWave :: proc()
+{
+    nextWaveTimer = NEXT_WAVE_TIMER;
+    //playerCash += waves[currentWaveIndex].wavePrize;
+}
+
+ReloadGame :: proc()
+{
+    firstFreeIndex = 0;
+    nextWaveTimer = NEXT_WAVE_TIMER;
+    // currentWaveIndex = 0;
+    enemiesCount = 0;
+    playerCash = 100;
+    // currentHandgunUpgrade = 0;
+    // currentDashUpgrade = 0;
+    // currentMaxHealthUpgrade = 0;
+    // currentSharpenerMagazineUpgrade = 0;
+    // currentSharpenerDamageUpgrade = 0;
+    // currentShotgunMagazineUpgrade = 0;
+    // currentShotgunCooldownUpgrade = 0;
+    // currentShotgunBulletCountUpgrade = 0;
+    // currentExploderUpgrade = 0;
+    // int index = 0;
+    // bool* isUnlocked = IsBought(index);
+    // while(isUnlocked != nil)
+    // {
+    //     *isUnlocked = false;
+    //     index++;
+    //     isUnlocked = IsBought(index);
+    // }
+    isExploderUnlocked = false;
+    inventorySecondSlot = nil;
+    equippedWeapon = nil;
+    equippedGrenade = nil;
+    SpawnEntities();
+}
+
+SpawnEntities :: proc()
+{
+    playerTemp := GetPlayerTemplate();
+    SetStartPosition(&playerTemp, Vector2(640, 360));
+    playerTemp.damagedCooldown = 0;
+    player = addEntity(playerTemp);
+    handgun = addEntity(GetHandgunTemplate());
+    equippedWeapon = handgun;
+    sharpener = addEntity(GetSharpenerTemplate());
+    shotgun = addEntity(GetShotgunTemplate());
+    sniperGun = addEntity(GetSniperGunTemplate());
+    inventorySecondSlot = nil;
+    decoy = addEntity(GetDecoyTemplate());
+    freezingGrenade = addEntity(GetFreezingGrenadeTemplate());
+    explosiveGrenade = addEntity(GetExplosiveGrenadeTemplate());
+    exploder = addEntity(GetExploderTemplate());
+    addEntity(GetUpgraderTemplate());
+    // SpawnUI();
+    // SetUpgrades();
+}
+
 main :: proc() {
     fmt.println("Hellope!")
 
@@ -417,9 +727,7 @@ main :: proc() {
         type=DEFAULT
         }
     );
-    player : entity = GetPlayerTemplate();
-    fmt.println(player.type);
-    addEntity(GetPlayerTemplate());
+    SpawnEntities();
 
     for !rl.WindowShouldClose()
     {
@@ -429,7 +737,16 @@ main :: proc() {
             UpdatePlayerDash();
             UpdatePlayerAttackCooldowns();
             UpdatePlayerEquipment();
-            // UpdatePlayerAttack(); crashes the game
+            UpdatePlayerAttack();
+            DeleteDeadEnemies();
+            UpdateEnemiesTarget();
+            UpdateEnemiesRegeneration();
+            UpdateEnemiesMovement();
+            ExecuteEnemiesFlip();
+            UpdateEnemiesDash();
+            ExecuteEnemiesDash();
+            UpdateEnemiesAttack();
+            UpdateEnemiesVelocity();
             rl.DrawFPS(0,0)
             for i : int = 0; i < firstFreeIndex; i+= 1
             {
